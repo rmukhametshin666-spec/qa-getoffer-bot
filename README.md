@@ -1,7 +1,13 @@
-# QA GetOffer Bot (`@qa_getOffer_bot`)
+# QA GetOffer Bot — [`@qa_getOffer_bot`](https://t.me/qa_getOffer_bot)
+
+[![Открыть бота в Telegram](https://img.shields.io/badge/Telegram-@qa__getOffer__bot-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/qa_getOffer_bot)
+![Python 3](https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)
+![SQLite WAL](https://img.shields.io/badge/SQLite-WAL-003B57?style=for-the-badge&logo=sqlite&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Railway_24%2F7-2496ED?style=for-the-badge&logo=docker&logoColor=white)
 
 Мультипользовательский Telegram-бот мониторинга свежих QA-вакансий из **7 источников**.  
-Чистый **Python 3** (zero external dependencies) + **SQLite (WAL)** + **Docker** + **unit-тесты**.
+Чистый **Python 3** (zero external dependencies) + **SQLite (WAL)** + **Docker** + **unit-тесты**.  
+👉 Запустить готового бота прямо сейчас: **[https://t.me/qa_getOffer_bot](https://t.me/qa_getOffer_bot)**
 
 ---
 
@@ -27,7 +33,7 @@ qa-getoffer-bot/
 ├── matcher.py           # Персональный фильтр, скоринг и автопарсер резюме
 ├── config.json          # Настройки источников и интервала опроса
 ├── tests/test_bot.py    # Unit-тесты (unittest)
-├── Dockerfile           # Non-root production-образ
+├── Dockerfile           # Docker-образ для деплоя (Railway / VPS)
 └── docker-compose.yml   # Запуск 24/7 с persistent volume и ротацией логов
 ```
 
@@ -39,6 +45,27 @@ qa-getoffer-bot/
 - `/pause` / `/resume` — пауза и возобновление авторассылки
 - `/help` — инструкция и кнопка «Поделиться ботом»
 - `/stats` — статистика бота *(только для `ADMIN_CHAT_ID`)*
+
+---
+
+## Тестирование проекта (QA)
+
+Проект покрыт базовыми автоматическими unit-тестами и прошёл ручную E2E-проверку в продакшене:
+
+- **Unit-тесты (`tests/test_bot.py`, стандартный `unittest`):**
+  - разбор резюме Manual Junior QA vs Middle AQA (определение треков, грейда, географии, стека и автодобавление стоп-слов);
+  - изоляция данных между пользователями (персональные фильтры, избранное `/favorites`, скрытые компании);
+  - фильтрация и скоринг вакансий с проверкой стоп-слов (`senior`, `1c`, `aqa`, `usa_only`);
+  - автоочистка кэша вакансий старше 14 дней без удаления вакансий, добавленных в избранное.
+- **Ручное E2E и production smoke-тестирование (Railway):**
+  - прохождение 5-шагового мастера настройки по inline-кнопкам и сценария загрузки резюме (текст + `.pdf`);
+  - интеграционная проверка всех 7 источников данных (обработка недоступности публичного HH API `403` через переход на HH RSS `200 OK`, отсечение нерелевантных вакансий из Habr RSS);
+  - проверка сохранения состояния SQLite на примонтированном volume `/app/data` при перезапуске контейнера и корректной остановки по `SIGTERM`.
+
+Запуск unit-тестов:
+```bash
+python3 -m unittest discover -s tests -v
+```
 
 ---
 
@@ -65,9 +92,5 @@ docker compose up -d --build
    - `TELEGRAM_BOT_TOKEN` — токен от `@BotFather`
    - `ADMIN_CHAT_ID` — твой Telegram ID
    - `DB_PATH=/app/data/bot.db`
+   - `RAILWAY_RUN_UID=0` *(для доступа к примонтированному volume на Railway)*
 3. Подключи Persistent Volume на `/app/data`.
-
-## Запуск тестов
-```bash
-python3 -m unittest discover -s tests -v
-```
