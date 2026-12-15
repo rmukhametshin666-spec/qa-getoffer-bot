@@ -97,6 +97,11 @@ class TelegramClient:
             payload["reply_markup"] = reply_markup
         try:
             return self.call("sendMessage", payload, timeout=20)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 403:
+                return {"ok": False, "error_code": 403, "blocked": True}
+            print(f"[WARN] sendMessage({chat_id}) failed: {exc}", file=sys.stderr)
+            return None
         except Exception as exc:
             print(f"[WARN] sendMessage({chat_id}) failed: {exc}", file=sys.stderr)
             return None
@@ -363,6 +368,8 @@ class VacancyBotApp:
         self.stop_event = threading.Event()
         self.bot_username = "qa_getOffer_bot"
         self.last_scrape_ts = 0.0
+        self.last_scrape_counts: Dict[str, int] = {}
+        self.last_scrape_at = ""
 
     def refresh_vacancies_cache(self, force: bool = False) -> int:
         with self.scrape_lock:
@@ -374,6 +381,8 @@ class VacancyBotApp:
             with self.db_lock:
                 added = self.db.upsert_vacancies(items)
             self.last_scrape_ts = time.time()
+            self.last_scrape_counts = dict(counts)
+            self.last_scrape_at = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(self.last_scrape_ts))
             print(f"[SCRAPER] Counts={counts} | raw={len(items)} | new_in_db={added}", flush=True)
             return added
 
@@ -403,10 +412,17 @@ class VacancyBotApp:
             return 0
 
         sent = 0
+        blocked = False
         for score, tags, v in to_send:
             text = format_vacancy_card(score, tags, v)
             kb = build_vacancy_keyboard(v, is_fav=False)
             res = self.tg.send(chat_id, text, reply_markup=kb)
+            if res and res.get("blocked"):
+                with self.db_lock:
+                    self.db.update_user(chat_id, is_active=False)
+                print(f"[INFO] User {chat_id} blocked bot (403) -> auto-paused", flush=True)
+                blocked = True
+                break
             if res and res.get("ok"):
                 with self.db_lock:
                     self.db.mark_seen(chat_id, v["id"])
@@ -414,7 +430,7 @@ class VacancyBotApp:
                 time.sleep(0.35)
 
         remaining = max(0, len(matched) - sent)
-        if not silent_if_empty and remaining > 0:
+        if not blocked and not silent_if_empty and remaining > 0:
             self.tg.send(
                 chat_id,
                 f"Отправил <b>{sent}</b> лучших совпадений. В кэше осталось ещё <b>{remaining}</b> подходящих вакансий.",
@@ -569,6 +585,33 @@ class VacancyBotApp:
             if cmd == "/stats" and self.admin_chat_id and chat_id == self.admin_chat_id:
                 with self.db_lock:
                     st = self.db.get_stats()
+                by_src = st.get("by_source", {})
+                source_labels = [
+                    ("hh", "HH.ru"),
+                    ("habr", "Habr"),
+                    ("getmatch", "GetMatch"),
+                    ("geekjob", "GeekJob"),
+                    ("cofinder", "Cofinder"),
+                    ("offerclaw", "OfferClaw"),
+                    ("tg", "Telegram"),
+                    ("remotive", "Remotive"),
+                    ("jobicy", "Jobicy"),
+                ]
+                src_lines = []
+                for key, label in source_labels:
+                    last_cnt = self.last_scrape_counts.get(key)
+                    db_cnt = by_src.get(key, 0)
+                    if last_cnt is None:
+                        icon = "⚪"
+                        last_txt = "—"
+                    elif last_cnt > 0:
+                        icon = "🟢"
+                        last_txt = str(last_cnt)
+                    else:
+                        icon = "🔴"
+                        last_txt = "0"
+                    src_lines.append(f"{icon} <b>{label}:</b> {last_txt} за прогон · {db_cnt} в БД")
+                last_run_info = f"\n<i>Последний прогон: {self.last_scrape_at}</i>" if self.last_scrape_at else ""
                 self.tg.send(
                     chat_id,
                     "<b>📊 Статистика @qa_getOffer_bot (Admin)</b>\n\n"
@@ -576,7 +619,10 @@ class VacancyBotApp:
                     f"• Активных (с профилем): <b>{st['active_users']}</b>\n"
                     f"• Вакансий в кэше БД: <b>{st['total_vacancies']}</b>\n"
                     f"• Отправлено карточек: <b>{st['total_sent']}</b>\n"
-                    f"• Добавлено в избранное: <b>{st['total_favorites']}</b>",
+                    f"• Добавлено в избранное: <b>{st['total_favorites']}</b>\n\n"
+                    "<b>📡 Источники (9 площадок):</b>\n"
+                    + "\n".join(src_lines)
+                    + last_run_info,
                 )
                 return
 

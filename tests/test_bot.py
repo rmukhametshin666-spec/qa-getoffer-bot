@@ -243,6 +243,52 @@ class TestNewScrapers(unittest.TestCase):
         self.assertEqual(items[0]["url"], "https://offerclaw.app/vacancy/junior-manual-qa-abc1")
         self.assertIn("Postman", items[0]["snippet"])
 
+    def test_auto_pause_on_403_and_stats_by_source(self):
+        from bot import VacancyBotApp
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            db = Database(Path(tmpdir) / "test.db")
+            db.upsert_vacancies([
+                {
+                    "id": "cofinder:1",
+                    "source": "cofinder",
+                    "source_label": "Cofinder",
+                    "title": "Junior QA Engineer",
+                    "company": "Acme",
+                    "location": "Удалённо",
+                    "salary": "100 000 ₽",
+                    "experience": "Junior",
+                    "snippet": "Postman SQL",
+                    "url": "https://cofinder.ru/vacancy/1",
+                    "published_at": "2026-12-15",
+                },
+                {
+                    "id": "offerclaw:2",
+                    "source": "offerclaw",
+                    "source_label": "OfferClaw",
+                    "title": "Manual QA",
+                    "company": "Beta",
+                    "location": "Удалённо",
+                    "salary": "не указана",
+                    "experience": "Junior",
+                    "snippet": "Web Mobile",
+                    "url": "https://offerclaw.app/vacancy/2",
+                    "published_at": "2026-12-15",
+                },
+            ])
+            st = db.get_stats()
+            self.assertEqual(st["by_source"], {"cofinder": 1, "offerclaw": 1})
+
+            db.get_or_create_user("939927794", "blocked_user")
+            db.update_user("939927794", onboarded=True, is_active=True, levels=["junior"], tracks=["manual"], geos=["remote_ru"])
+
+            app = VacancyBotApp("dummy-token", "1", {}, db)
+            app.tg.send = lambda *args, **kwargs: {"ok": False, "error_code": 403, "blocked": True}
+            sent = app.send_matches_to_user("939927794", limit=5, silent_if_empty=True)
+            self.assertEqual(sent, 0)
+            self.assertFalse(db.get_or_create_user("939927794")["is_active"])
+            db.close()
+
 
 if __name__ == "__main__":
     unittest.main()

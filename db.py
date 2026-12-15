@@ -347,7 +347,7 @@ class Database:
     def close(self) -> None:
         self.conn.close()
 
-    def get_stats(self) -> Dict[str, int]:
+    def get_stats(self) -> Dict[str, Any]:
         total_users = self.conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
         active_users = self.conn.execute(
             "SELECT COUNT(*) FROM users WHERE is_active = 1 AND onboarded = 1"
@@ -357,10 +357,15 @@ class Database:
         total_fav = self.conn.execute(
             "SELECT COUNT(*) FROM user_seen WHERE is_favorite = 1"
         ).fetchone()[0]
+        src_rows = self.conn.execute(
+            "SELECT source, COUNT(*) AS cnt FROM vacancies GROUP BY source"
+        ).fetchall()
+        by_source = {r["source"]: r["cnt"] for r in src_rows}
         return {
             "total_users": total_users,
             "active_users": active_users,
             "total_vacancies": total_vac,
             "total_sent": total_sent,
             "total_favorites": total_fav,
+            "by_source": by_source,
         }
