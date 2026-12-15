@@ -1,12 +1,14 @@
 """
-Scrapers for 7 public QA job sources (zero auth, zero external dependencies):
+Scrapers for 9 public QA job sources (zero auth, zero external dependencies):
   1. HH.ru RSS
   2. Habr Career RSS
   3. GetMatch JSON API
   4. GeekJob JSON API
-  5. Public Telegram QA channels (t.me/s/<channel>)
-  6. Remotive JSON API
-  7. Jobicy JSON API
+  5. Cofinder JSON API
+  6. OfferClaw JSON API
+  7. Public Telegram QA channels (t.me/s/<channel>)
+  8. Remotive JSON API
+  9. Jobicy JSON API
 """
 
 import html
@@ -402,12 +404,167 @@ def fetch_jobicy_vacancies(cfg: dict) -> List[dict]:
     return out
 
 
+def fetch_cofinder_vacancies(cfg: dict) -> List[dict]:
+    cf_cfg = cfg.get("cofinder", {})
+    if not cf_cfg.get("enabled", True):
+        return []
+
+    found: Dict[str, dict] = {}
+    wf_labels = {
+        "remote": "Удалённо",
+        "hybrid": "Гибрид",
+        "office": "Офис",
+    }
+    for url in cf_cfg.get("urls", []):
+        try:
+            data = json.loads(
+                http_get(url, headers={"Accept": "application/json"}).decode("utf-8")
+            )
+        except Exception as exc:
+            print(f"[WARN] Cofinder failed ({url}): {exc}", file=sys.stderr)
+            continue
+
+        for item in data.get("items", []):
+            vid = str(item.get("id", "")).strip()
+            if not vid or vid in found:
+                continue
+            title = (item.get("title") or "").strip()
+            if not title:
+                continue
+            company = (item.get("company_name") or "Cofinder").strip()
+            loc_raw = (item.get("location") or "").strip()
+            wf_raw = str(item.get("work_format") or "").strip().lower()
+            wf_txt = wf_labels.get(wf_raw, "")
+            if item.get("is_remote") and "удален" not in wf_txt.lower() and "удалён" not in wf_txt.lower():
+                wf_txt = "Удалённо"
+            loc_parts = [p for p in [loc_raw, wf_txt] if p]
+            loc_str = " · ".join(dict.fromkeys(loc_parts)) or "см. вакансию"
+
+            sal = (item.get("salary") or "").strip() if isinstance(item.get("salary"), str) else ""
+            if not sal:
+                smin = item.get("salary_min")
+                smax = item.get("salary_max")
+                if smin and smax:
+                    sal = f"{smin} – {smax} ₽"
+                elif smin:
+                    sal = f"от {smin} ₽"
+                elif smax:
+                    sal = f"до {smax} ₽"
+                else:
+                    sal = "не указана"
+
+            exp = (item.get("experience_level") or "").strip() or "см. вакансию"
+
+            desc_parts: List[str] = []
+            if item.get("description"):
+                desc_parts.append(str(item["description"]))
+            reqs = item.get("requirements")
+            if isinstance(reqs, list):
+                desc_parts.append(" ".join(str(x) for x in reqs if x))
+            elif isinstance(reqs, str) and reqs.strip():
+                desc_parts.append(reqs)
+            snippet = clean_one_line(" ".join(desc_parts))[:400]
+
+            vac_url = (item.get("url") or "").strip() or f"https://cofinder.ru/vacancy/{vid}"
+            found[vid] = {
+                "source": "cofinder",
+                "source_label": "Cofinder",
+                "id": vid,
+                "title": title,
+                "company": company,
+                "location": loc_str,
+                "salary": sal,
+                "experience": exp,
+                "snippet": snippet,
+                "url": vac_url,
+                "published_at": str(item.get("found_at") or ""),
+            }
+        time.sleep(0.3)
+    return list(found.values())
+
+
+def fetch_offerclaw_vacancies(cfg: dict) -> List[dict]:
+    oc_cfg = cfg.get("offerclaw", {})
+    if not oc_cfg.get("enabled", True):
+        return []
+
+    found: Dict[str, dict] = {}
+    for url in oc_cfg.get("urls", []):
+        try:
+            data = json.loads(
+                http_get(url, headers={"Accept": "application/json"}).decode("utf-8")
+            )
+        except Exception as exc:
+            print(f"[WARN] OfferClaw failed ({url}): {exc}", file=sys.stderr)
+            continue
+
+        for item in data.get("vacancies", []):
+            status = str(item.get("status") or "active").strip().lower()
+            if status and status != "active":
+                continue
+            vid = str(item.get("id") or item.get("slug") or "").strip()
+            if not vid or vid in found:
+                continue
+            title = (item.get("title") or "").strip()
+            if not title:
+                continue
+            company = (item.get("company") or "OfferClaw").strip()
+
+            cities = [str(c).strip() for c in (item.get("cities") or []) if c]
+            countries = [str(c).strip() for c in (item.get("countries") or []) if c]
+            loc_single = (item.get("location") or "").strip()
+            work_formats = [str(w).strip() for w in (item.get("workFormat") or []) if w]
+            geo_txt = ", ".join(cities[:2] or countries[:2]) or loc_single
+            wf_txt = ", ".join(work_formats[:2])
+            loc_str = " · ".join(p for p in [geo_txt, wf_txt] if p) or "см. вакансию"
+
+            sal = (item.get("salary_raw") or "").strip() or "не указана"
+
+            grades = [
+                str(g).strip()
+                for g in (item.get("grade") or [])
+                if g and str(g).strip().lower() != "без грейда"
+            ]
+            exp = ", ".join(grades) if grades else "см. вакансию"
+
+            desc = clean_one_line(item.get("description"))
+            tags = [str(t).strip() for t in (item.get("tags") or []) if t]
+            if desc:
+                snippet = desc[:400]
+            elif tags:
+                snippet = "Теги: " + ", ".join(tags[:12])
+            else:
+                snippet = ""
+
+            slug = (item.get("slug") or "").strip()
+            vac_url = (item.get("url") or "").strip() or (
+                f"https://offerclaw.app/vacancy/{slug}" if slug else "https://offerclaw.app"
+            )
+            found[vid] = {
+                "source": "offerclaw",
+                "source_label": "OfferClaw",
+                "id": vid,
+                "title": title,
+                "company": company,
+                "location": loc_str,
+                "salary": sal,
+                "experience": exp,
+                "snippet": snippet[:400],
+                "url": vac_url,
+                "published_at": str(item.get("posted_at") or ""),
+            }
+        time.sleep(0.3)
+    return list(found.values())
+
+
 def fetch_all_sources(cfg: dict) -> Tuple[List[dict], Dict[str, int]]:
     fetchers = [
         ("hh", fetch_hh_vacancies),
         ("habr", fetch_habr_vacancies),
         ("getmatch", fetch_getmatch_vacancies),
         ("geekjob", fetch_geekjob_vacancies),
+        ("cofinder", fetch_cofinder_vacancies),
+        ("offerclaw", fetch_offerclaw_vacancies),
         ("tg", fetch_tg_channel_vacancies),
         ("remotive", fetch_remotive_vacancies),
         ("jobicy", fetch_jobicy_vacancies),

@@ -5,7 +5,7 @@ Zero external dependencies (Python 3 stdlib + SQLite).
 
 Features:
   - Interactive onboarding via inline buttons (5 steps) OR resume text auto-parsing
-  - Shared background vacancy scraper (7 job sources, runs once per hour for all users)
+  - Shared background vacancy scraper (9 job sources, runs once per hour for all users)
   - Per-user filtering, scoring, deduplication, favorites, and hidden companies
   - Commands: /start, /now, /profile, /favorites, /pause, /resume, /help (+ /stats for admin)
 """
@@ -369,7 +369,7 @@ class VacancyBotApp:
             now = time.time()
             if not force and (now - self.last_scrape_ts) < 300:
                 return 0
-            print("[SCRAPER] Fetching vacancies from all 7 sources...", flush=True)
+            print("[SCRAPER] Fetching vacancies from all 9 sources...", flush=True)
             items, counts = fetch_all_sources(self.cfg)
             with self.db_lock:
                 added = self.db.upsert_vacancies(items)
@@ -494,8 +494,8 @@ class VacancyBotApp:
                 name_hi = f", {html.escape(first_name)}" if first_name else ""
                 welcome = (
                     f"Привет{name_hi}! 👋\n\n"
-                    "Я <b>QA GetOffer Bot</b> — собираю свежие QA-вакансии сразу с <b>7 площадок</b> "
-                    "(HH.ru, Habr Career, GetMatch, GeekJob, 6 Telegram-каналов QA и международная удалёнка) "
+                    "Я <b>QA GetOffer Bot</b> — собираю свежие QA-вакансии сразу с <b>9 площадок</b> "
+                    "(HH.ru, Habr Career, GetMatch, GeekJob, Cofinder, OfferClaw, 6 Telegram-каналов QA и международная удалёнка) "
                     "и отбираю только те, что подходят под твой профиль.\n\n"
                     "Выбери, как удобно настроить поиск:"
                 )

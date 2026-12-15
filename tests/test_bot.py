@@ -1,13 +1,16 @@
+import json
 import sys
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from db import Database
 from matcher import match_vacancies_for_user, parse_resume_text
+from scrapers import fetch_cofinder_vacancies, fetch_offerclaw_vacancies
 
 
 class TestMatcherAndResumeParser(unittest.TestCase):
@@ -155,6 +158,90 @@ class TestMultiUserDatabaseAndMatching(unittest.TestCase):
         deleted = self.db.cleanup_old_vacancies(days=14)
         self.assertEqual(deleted, 3)
         self.assertIsNotNone(self.db.get_vacancy_by_id(fav_id))
+
+
+class TestNewScrapers(unittest.TestCase):
+    def test_cofinder_scraper_parses_and_deduplicates(self):
+        payload = {
+            "items": [
+                {
+                    "id": 170134,
+                    "title": "Junior QA Engineer",
+                    "company_name": "Сбер",
+                    "location": "Москва",
+                    "work_format": "remote",
+                    "is_remote": True,
+                    "salary": None,
+                    "salary_min": 90000,
+                    "salary_max": 120000,
+                    "experience_level": "Junior",
+                    "description": "Тестирование API и Web",
+                    "requirements": ["Postman", "SQL"],
+                    "url": "https://rabota.sber.ru/vacancy/1",
+                    "found_at": "2026-12-15T10:00:00Z",
+                },
+                {
+                    "id": 170134,
+                    "title": "Duplicate",
+                },
+                {
+                    "id": 170135,
+                    "title": "Тестировщик ПО",
+                    "company_name": "FoodTech",
+                    "location": "",
+                    "work_format": "hybrid",
+                    "is_remote": False,
+                    "salary": None,
+                    "url": None,
+                },
+            ]
+        }
+        cfg = {"cofinder": {"enabled": True, "urls": ["https://cofinder.ru/api/v1/vacancies/?search=QA"]}}
+        with patch("scrapers.http_get", return_value=json.dumps(payload).encode("utf-8")):
+            items = fetch_cofinder_vacancies(cfg)
+        self.assertEqual(len(items), 2)
+        self.assertEqual(items[0]["source"], "cofinder")
+        self.assertEqual(items[0]["location"], "Москва · Удалённо")
+        self.assertEqual(items[0]["salary"], "90000 – 120000 ₽")
+        self.assertIn("Postman", items[0]["snippet"])
+        self.assertEqual(items[1]["url"], "https://cofinder.ru/vacancy/170135")
+
+    def test_offerclaw_scraper_parses_and_skips_inactive(self):
+        payload = {
+            "vacancies": [
+                {
+                    "id": "abc-1",
+                    "title": "Junior Manual QA",
+                    "company": "MWS",
+                    "grade": ["Junior"],
+                    "workFormat": ["Удалённо"],
+                    "countries": ["Russia"],
+                    "cities": [],
+                    "location": "Russia",
+                    "tags": ["QA", "Postman", "SQL"],
+                    "salary_raw": None,
+                    "description": None,
+                    "status": "active",
+                    "slug": "junior-manual-qa-abc1",
+                    "url": None,
+                    "posted_at": "2026-12-15T00:08:53Z",
+                },
+                {
+                    "id": "abc-2",
+                    "title": "Closed QA",
+                    "status": "closed",
+                },
+            ]
+        }
+        cfg = {"offerclaw": {"enabled": True, "urls": ["https://offerclaw.app/api/vacancies?categories=QA"]}}
+        with patch("scrapers.http_get", return_value=json.dumps(payload).encode("utf-8")):
+            items = fetch_offerclaw_vacancies(cfg)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["source"], "offerclaw")
+        self.assertEqual(items[0]["location"], "Russia · Удалённо")
+        self.assertEqual(items[0]["experience"], "Junior")
+        self.assertEqual(items[0]["url"], "https://offerclaw.app/vacancy/junior-manual-qa-abc1")
+        self.assertIn("Postman", items[0]["snippet"])
 
 
 if __name__ == "__main__":

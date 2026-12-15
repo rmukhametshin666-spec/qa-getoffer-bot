@@ -72,6 +72,22 @@
       "https://geekjob.ru/json/find/vacancy?page=1&qs=%D1%82%D0%B5%D1%81%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA"
     ]
   },
+  "cofinder": {
+    "enabled": true,
+    "urls": [
+      "https://cofinder.ru/api/v1/vacancies/?search=QA&limit=50",
+      "https://cofinder.ru/api/v1/vacancies/?search=%D1%82%D0%B5%D1%81%D1%82%D0%B8%D1%80%D0%BE%D0%B2%D1%89%D0%B8%D0%BA&limit=50"
+    ]
+  },
+  "offerclaw": {
+    "enabled": true,
+    "urls": [
+      "https://offerclaw.app/api/vacancies?categories=QA&grades=Intern,Junior&limit=50",
+      "https://offerclaw.app/api/vacancies?categories=QA&grades=Middle&limit=50",
+      "https://offerclaw.app/api/vacancies?categories=QA&grades=%D0%91%D0%B5%D0%B7%20%D0%B3%D1%80%D0%B5%D0%B9%D0%B4%D0%B0&limit=50",
+      "https://offerclaw.app/api/vacancies?categories=QA&limit=50"
+    ]
+  },
   "telegram_channels": {
     "enabled": true,
     "channels": [
